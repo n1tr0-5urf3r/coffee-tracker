@@ -111,13 +111,13 @@ impl WheelPrize {
 
 /// Prize odds as weights (they sum to [`TOTAL_WEIGHT`] = 100, i.e. percent).
 pub const PRIZES: [(WheelPrize, u64); 7] = [
-    (WheelPrize::Nothing, 38),
-    (WheelPrize::OhNo, 20),
-    (WheelPrize::Crate1, 15),
-    (WheelPrize::Crate2, 7),
-    (WheelPrize::Crate3, 3),
-    (WheelPrize::FreeDrink, 7),
-    (WheelPrize::Respin, 10),
+    (WheelPrize::Nothing, 25),
+    (WheelPrize::OhNo, 15),
+    (WheelPrize::Crate1, 22),
+    (WheelPrize::Crate2, 12),
+    (WheelPrize::Crate3, 5),
+    (WheelPrize::FreeDrink, 9),
+    (WheelPrize::Respin, 12),
 ];
 pub const TOTAL_WEIGHT: u64 = 100;
 
@@ -887,8 +887,8 @@ mod tests {
     fn house_always_profits() {
         // A coffee is 50 ct; even the 1 EUR "Other" drink keeps the Kasse ahead.
         let coffee = expected_payout_cents(50.0);
-        assert!((coffee - 3.889).abs() < 0.01, "payout {coffee}");
-        assert!(SPIN_PRICE_CENTS as f64 - coffee > 21.0);
+        assert!((coffee - 5.114).abs() < 0.01, "payout {coffee}");
+        assert!(SPIN_PRICE_CENTS as f64 - coffee > 19.0);
         assert!(expected_payout_cents(100.0) < SPIN_PRICE_CENTS as f64 / 2.0);
     }
 
