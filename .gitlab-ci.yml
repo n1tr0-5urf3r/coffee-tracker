@@ -30,7 +30,7 @@ variables:
 
 backend_verify:
   stage: verify
-  image: rust:1.100.0-trixie
+  image: rust:1.100.1-trixie
   cache:
     key: cargo-${CI_DEFAULT_BRANCH}
     unprotect: true
@@ -133,7 +133,7 @@ frontend_docker_publish:
 github_sync:
   stage: sync
   image:
-    name: alpine/git:v2.54.1
+    name: alpine/git:v2.56.1
     entrypoint: [""]
   variables:
     GIT_STRATEGY: clone
