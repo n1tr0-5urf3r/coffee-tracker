@@ -1001,6 +1001,25 @@ mod tests {
         .unwrap();
     }
 
+    /// Onboards the user at a fixed time, so tests don't depend on today's date
+    /// (Advent crates from 1 to 24 December, drinks before onboarding not counting).
+    async fn onboard_at(state: &AppState, user_id: &str, at: i64) -> i64 {
+        sqlx::query("INSERT INTO lootbox_profiles (user_id, onboarded_at) VALUES (?, ?)")
+            .bind(user_id)
+            .bind(at)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        ensure_onboarded(state, user_id).await.unwrap()
+    }
+
+    fn berlin(y: i32, m: u32, d: u32, h: u32) -> i64 {
+        chrono_tz::Europe::Berlin
+            .with_ymd_and_hms(y, m, d, h, 0, 0)
+            .unwrap()
+            .timestamp()
+    }
+
     async fn add_expense(state: &AppState, user_id: &str, id: &str, amount_cents: i64, at: i64) {
         sqlx::query(
             "INSERT INTO expense_entries
@@ -1211,7 +1230,7 @@ mod tests {
     #[tokio::test]
     async fn activity_and_paid_tabs_earn_crates_after_onboarding() {
         let state = state_with_users(&["alice"]).await;
-        let onboarded_at = ensure_onboarded(&state, "alice").await.unwrap();
+        let onboarded_at = onboard_at(&state, "alice", berlin(2027, 2, 1, 8)).await;
         // A full lab week in March 2027 (Mon 1 .. Fri 5), five drinks a day.
         for day in 1..=5 {
             let start = chrono_tz::Europe::Berlin
@@ -1340,7 +1359,8 @@ mod tests {
     #[tokio::test]
     async fn events_after_onboarding_earn_one_crate_each() {
         let state = state_with_users(&["alice"]).await;
-        let onboarded_at = ensure_onboarded(&state, "alice").await.unwrap();
+        // Outside Advent, so no Advent door crate.
+        let onboarded_at = onboard_at(&state, "alice", berlin(2027, 3, 1, 8)).await;
         let later = onboarded_at + 10;
 
         unlock_achievement_at(&state, "alice", "first_coffee", later).await;
@@ -1365,7 +1385,7 @@ mod tests {
     async fn drinking_together_earns_both_one_crate_per_day() {
         let state = state_with_users(&["alice", "bob", "carol"]).await;
         for user in ["alice", "bob", "carol"] {
-            ensure_onboarded(&state, user).await.unwrap();
+            onboard_at(&state, user, berlin(2027, 2, 1, 8)).await;
         }
         let day = |d: u32, h: u32, m: u32| {
             chrono_tz::Europe::Berlin
