@@ -350,13 +350,19 @@ mod tests {
         let state = state_with_users(&["alice"]).await;
         // Onboard first so the burst only races on the cooldown itself.
         sync_grants(&state, "alice").await.unwrap();
-        let attempts = (0..15).map(|_| {
+        // Spawn the whole burst before awaiting any post-consumption work.
+        let mut attempts = tokio::task::JoinSet::new();
+        for _ in 0..15 {
             let state = state.clone();
-            tokio::spawn(async move { log(&state, "alice").await.is_ok() })
-        });
+            attempts.spawn(async move { log(&state, "alice").await });
+        }
         let mut accepted = 0;
-        for attempt in attempts {
-            accepted += attempt.await.unwrap() as i32;
+        while let Some(attempt) = attempts.join_next().await {
+            match attempt.unwrap() {
+                Ok(_) => accepted += 1,
+                Err(ApiError::Conflict(_)) => {}
+                Err(err) => panic!("unexpected error logging coffee: {err}"),
+            }
         }
         assert_eq!(accepted, 1);
         let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM consumptions")
