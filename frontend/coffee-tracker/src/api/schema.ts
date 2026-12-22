@@ -953,7 +953,7 @@ export interface components {
         ChoreLogResponse: {
             board: components["schemas"]["ChoresResponse"];
             chore: string;
-            /** @description Whether this entry earned the chore's lootbox for the period. */
+            /** @description Whether this entry earned the chore's reward for the period. */
             rewarded: boolean;
             unlocked_achievements: components["schemas"]["AchievementEvent"][];
         };
@@ -969,7 +969,7 @@ export interface components {
             rewarded: boolean;
         };
         CleaningResponse: {
-            /** @description Whether this entry earned the chore's lootbox for the period. */
+            /** @description Whether this entry earned the chore's reward for the period. */
             rewarded: boolean;
             status: components["schemas"]["CleaningStatus"];
             unlocked_achievements: components["schemas"]["AchievementEvent"][];
@@ -989,11 +989,16 @@ export interface components {
             period_key: string;
             /** @description Latest entries of this chore. */
             recent: components["schemas"]["CleaningEntry"][];
-            /** @description True while nobody has claimed the current period's crate for the chore. */
+            /** @description True while nobody has claimed this chore's reward for the current period. */
             reward_available: boolean;
             /** Format: int64 */
             reward_claimed_at?: number | null;
             reward_claimed_by?: string | null;
+            /**
+             * Format: int32
+             * @description Number of crates awarded for claiming this chore.
+             */
+            reward_crates: number;
             /** @description Current local ISO week, e.g. `2026-W45`. */
             week: string;
         };

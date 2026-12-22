@@ -27,14 +27,13 @@ function unlockTime(timestamp: number, now: Date) {
   })
 }
 
-/** "today's" for daily chores, "this week's" for weekly ones. */
-function periodCrate(chore: CleaningStatus) {
-  return chore.period === 'day' ? "today's" : "this week's"
+function crateCount(count: number) {
+  return count === 1 ? '1 crate' : `${count} crates`
 }
 
 /**
  * Honour-system chores board. For each chore, the first member to do it in its
- * period (a day for grounds/water, a week otherwise) wins a crate; everyone can
+ * period (a day for grounds/water, a week otherwise) wins the reward. Everyone can
  * still log it (and it counts for achievements).
  */
 export function ChoresCard() {
@@ -65,12 +64,12 @@ export function ChoresCard() {
       onSuccess: (data) => {
         pushToast({
           tone: 'success',
-          title: data.rewarded ? `${chore.label}: +1 crate 🎁` : `${chore.label}: thanks!`,
+          title: data.rewarded ? `${chore.label}: +${crateCount(chore.reward_crates)} 🎁` : `${chore.label}: thanks!`,
           description: data.rewarded
-            ? `You claimed ${periodCrate(chore)} crate for it. Open it in your Locker.`
+            ? `Open ${chore.reward_crates === 1 ? 'it' : 'them'} in your Locker.`
             : isGuest
               ? 'The machine thanks you. Chore crates are for members only.'
-              : `No crate this time (${periodCrate(chore)} is taken, or you already won one), but it still counts for your achievements.`,
+              : 'This reward was already claimed or you reached your limit. Your chore still counts towards achievements.',
         })
         for (const achievement of data.unlocked_achievements) {
           pushToast({
@@ -99,7 +98,7 @@ export function ChoresCard() {
         <p className="text-xs font-bold text-berry-700 dark:text-rose-100">
           {isGuest
             ? 'Thanks for helping! Chore crates are for members only.'
-            : 'Honour system: the first member to do a chore wins a crate, daily for grounds and water, weekly otherwise.'}
+            : 'The first eligible member to log each chore wins its reward. You can claim one daily and one weekly reward.'}
         </p>
       </div>
       <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -126,7 +125,7 @@ export function ChoresCard() {
                   {chore.reward_available ? (
                     <span className="inline-flex items-center gap-1">
                       <Gift className="size-3 text-primary dark:text-blush" aria-hidden="true" />
-                      {chore.period === 'day' ? 'Daily crate up for grabs' : 'Weekly crate up for grabs'}
+                      {crateCount(chore.reward_crates)} {chore.period === 'day' ? 'daily' : 'weekly'}
                     </span>
                   ) : (
                     `${chore.period === 'day' ? 'Today' : 'This week'}: ${chore.reward_claimed_by ?? 'someone'}`

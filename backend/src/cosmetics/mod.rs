@@ -2,8 +2,9 @@
 //!
 //! Boxes are earned (never bought): one per unlocked achievement, per shopping
 //! trip (positive expense entry), per filled Stempelkarte, per drinking day,
-//! per coffee break with someone else and for the first machine chore of each
-//! day or week (plus streaks, milestones, paid tabs, Advent and the wheel). Every earned box is a row in `lootbox_grants`
+//! and per coffee break with someone else. Chores award five boxes for cups
+//! and one for other chores. Streaks, milestones, paid tabs, Advent and the
+//! wheel also award boxes. Every earned box is a row in `lootbox_grants`
 //! keyed by its source, so syncing is idempotent and retroactive.
 //! Opening a box rolls a random cosmetic; duplicates turn into beans, which can
 //! be spent to craft a specific item. Cosmetics are purely visual.

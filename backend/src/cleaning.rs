@@ -2,9 +2,9 @@
 //! grounds, refilling water, descaling, "Tassen machen": taking the used cups
 //! to the dishwasher and bringing clean ones). Every chore has a reward period: a
 //! local calendar day for the everyday ones (grounds, water), a local ISO week
-//! for the rest. The first member to do a chore in its period earns a lootbox;
-//! later entries are still recorded (and count towards achievements) but earn
-//! no box. Guests can log chores but never win the crate.
+//! for the rest. The first eligible member earns five crates for cups or one
+//! for any other chore. Later entries still count towards achievements.
+//! Guests can log chores but never win rewards.
 
 use axum::{
     Json, Router,
@@ -31,7 +31,7 @@ use crate::{
 /// Minimum time between two entries of the same chore by the same person.
 const PER_USER_COOLDOWN_SECS: i64 = 12 * 60 * 60;
 
-/// How often a chore's crate can be won.
+/// How often a chore's reward can be won.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChorePeriod {
     Day,
@@ -56,14 +56,19 @@ impl ChorePeriod {
     }
 }
 
-/// (id, label, reward period) of every chore, in display order.
-pub const CHORES: [(&str, &str, ChorePeriod); 5] = [
-    ("clean", "Clean the machine", ChorePeriod::Week),
-    ("grounds", "Empty the grounds container", ChorePeriod::Day),
-    ("water", "Refill the water tank", ChorePeriod::Day),
-    ("descale", "Descale the machine", ChorePeriod::Week),
+/// (id, label, reward period, crates) of every chore, in display order.
+pub const CHORES: [(&str, &str, ChorePeriod, u8); 5] = [
+    ("clean", "Clean the machine", ChorePeriod::Week, 1),
+    (
+        "grounds",
+        "Empty the grounds container",
+        ChorePeriod::Day,
+        1,
+    ),
+    ("water", "Refill the water tank", ChorePeriod::Day, 1),
+    ("descale", "Descale the machine", ChorePeriod::Week, 1),
     // Take the used cups to the dishwasher and bring clean ones back.
-    ("cups", "Tassen machen", ChorePeriod::Week),
+    ("cups", "Tassen machen", ChorePeriod::Week, 5),
 ];
 
 pub fn router() -> Router<AppState> {
@@ -94,7 +99,9 @@ pub struct CleaningStatus {
     pub period: String,
     /// Current period, e.g. `2026-11-10` (day) or `2026-W45` (week).
     pub period_key: String,
-    /// True while nobody has claimed the current period's crate for the chore.
+    /// Number of crates awarded for claiming this chore.
+    pub reward_crates: u8,
+    /// True while nobody has claimed this chore's reward for the current period.
     pub reward_available: bool,
     pub reward_claimed_by: Option<String>,
     pub reward_claimed_at: Option<i64>,
@@ -106,7 +113,7 @@ pub struct CleaningStatus {
 
 #[derive(Serialize, ToSchema)]
 pub struct CleaningResponse {
-    /// Whether this entry earned the chore's lootbox for the period.
+    /// Whether this entry earned the chore's reward for the period.
     pub rewarded: bool,
     pub unlocked_achievements: Vec<AchievementEvent>,
     pub status: CleaningStatus,
@@ -121,7 +128,7 @@ pub struct ChoresResponse {
 #[derive(Serialize, ToSchema)]
 pub struct ChoreLogResponse {
     pub chore: String,
-    /// Whether this entry earned the chore's lootbox for the period.
+    /// Whether this entry earned the chore's reward for the period.
     pub rewarded: bool,
     pub unlocked_achievements: Vec<AchievementEvent>,
     pub board: ChoresResponse,
@@ -149,11 +156,11 @@ pub fn chore_grant_ref(chore: &str, period_key: &str) -> String {
     }
 }
 
-fn chore_info(chore: &str) -> ApiResult<(&'static str, ChorePeriod)> {
+fn chore_info(chore: &str) -> ApiResult<(&'static str, ChorePeriod, u8)> {
     CHORES
         .iter()
-        .find(|(id, _, _)| *id == chore)
-        .map(|(_, label, period)| (*label, *period))
+        .find(|(id, ..)| *id == chore)
+        .map(|(_, label, period, crates)| (*label, *period, *crates))
         .ok_or(ApiError::NotFound)
 }
 
@@ -236,7 +243,7 @@ pub(crate) async fn log_cleaning(
 }
 
 /// Records one chore entry and, if it is the first member entry of the chore's
-/// period, grants that period's crate. Returns whether it was rewarded and new
+/// period, grants that period's crates. Returns whether it was rewarded and new
 /// achievements.
 async fn record_chore(
     state: &AppState,
@@ -244,18 +251,18 @@ async fn record_chore(
     chore: &str,
     now: i64,
 ) -> ApiResult<(bool, Vec<AchievementEvent>)> {
-    let (_, period) = chore_info(chore)?;
+    let (_, period, reward_crates) = chore_info(chore)?;
     let tz = resolve_tz(&state.config.timezone);
     let period_key = period.key(now, &tz);
     let id = Uuid::new_v4().to_string();
-    // Guests can log chores, but only members can win the crate.
+    // Guests can log chores, but only members can win rewards.
     let can_win = user.user_type == "member";
 
     let mut tx = state.db.begin().await?;
     // One statement: the cooldown check and the reward check happen under the
     // same write lock as the insert, so concurrent requests can't both pass
-    // them. A person wins at most one chore crate per period (one weekly and
-    // one daily crate), so one early bird can't sweep the whole board.
+    // them. A person wins at most one chore reward per period (one weekly and
+    // one daily reward), so one early bird can't sweep the whole board.
     let inserted = sqlx::query(
         "INSERT INTO machine_cleanings (id, user_id, chore, cleaned_at, week_key, rewarded)
          SELECT ?, ?, ?, ?, ?,
@@ -297,17 +304,25 @@ async fn record_chore(
             .fetch_one(&mut *tx)
             .await?;
     if rewarded {
-        // Same transaction: the period can't be marked as rewarded without the crate.
-        sqlx::query(
-            "INSERT OR IGNORE INTO lootbox_grants (id, user_id, source, source_ref, granted_at)
-             VALUES (?, ?, 'cleaning', ?, ?)",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .bind(&user.id)
-        .bind(chore_grant_ref(chore, &period_key))
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
+        // Keep the original reference for the first crate and grant all crates atomically.
+        let base_ref = chore_grant_ref(chore, &period_key);
+        for index in 1..=reward_crates {
+            let source_ref = if index == 1 {
+                base_ref.clone()
+            } else {
+                format!("{base_ref}#{index}")
+            };
+            sqlx::query(
+                "INSERT OR IGNORE INTO lootbox_grants (id, user_id, source, source_ref, granted_at)
+                 VALUES (?, ?, 'cleaning', ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&user.id)
+            .bind(source_ref)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     tx.commit().await?;
     let unlocked_achievements = evaluate_global(state, &user.id, now).await?;
@@ -331,7 +346,7 @@ async fn next_allowed_at(state: &AppState, user_id: &str, chore: &str) -> ApiRes
 async fn load_board(state: &AppState, user_id: &str, now: i64) -> ApiResult<ChoresResponse> {
     let tz = resolve_tz(&state.config.timezone);
     let mut chores = Vec::with_capacity(CHORES.len());
-    for (chore, _, _) in CHORES {
+    for (chore, ..) in CHORES {
         chores.push(load_status(state, user_id, chore, now).await?);
     }
     Ok(ChoresResponse {
@@ -346,7 +361,7 @@ async fn load_status(
     chore: &str,
     now: i64,
 ) -> ApiResult<CleaningStatus> {
-    let (label, period) = chore_info(chore)?;
+    let (label, period, reward_crates) = chore_info(chore)?;
     let tz = resolve_tz(&state.config.timezone);
     let period_key = period.key(now, &tz);
     // Names only for people who share them on the leaderboard.
@@ -393,6 +408,7 @@ async fn load_status(
         week: week_key(now, &tz),
         period: period.as_str().to_string(),
         period_key,
+        reward_crates,
         reward_available: claimed.is_none(),
         reward_claimed_by: claimed.as_ref().map(|(name, _)| name.clone()),
         reward_claimed_at: claimed.map(|(_, cleaned_at)| cleaned_at),
@@ -498,7 +514,7 @@ mod flow_tests {
     }
 
     #[tokio::test]
-    async fn every_chore_has_its_own_crate_and_cooldown() {
+    async fn every_chore_has_its_own_reward_and_cooldown() {
         let state = state_with_users(&["alice", "bob", "carol"]).await;
         let log = |user: &str, chore: &str| {
             log_chore(State(state.clone()), member(user), Path(chore.into()))
@@ -522,6 +538,12 @@ mod flow_tests {
         let board = &cups.board;
         assert_eq!(board.chores.len(), CHORES.len());
         assert!(board.chores.iter().all(|c| !c.reward_available));
+        for chore in &board.chores {
+            assert_eq!(
+                chore.reward_crates,
+                if chore.chore == "cups" { 5 } else { 1 }
+            );
+        }
         let periods: Vec<_> = board.chores.iter().map(|c| c.period.as_str()).collect();
         assert_eq!(periods, ["week", "day", "day", "week", "week"]);
 
@@ -542,6 +564,10 @@ mod flow_tests {
         assert_eq!(
             load_locker(&state, "bob").await.unwrap().sources.cleaning,
             2
+        );
+        assert_eq!(
+            load_locker(&state, "carol").await.unwrap().sources.cleaning,
+            5
         );
     }
 
